@@ -11,7 +11,7 @@ import 'demo_backend.dart';
 Future<DemoBackend> createBackend() async {
   final support = await getApplicationSupportDirectory();
   final model = FarsiModel.at(
-    Directory(p.join(support.path, 'nemotron-farsi-int8')),
+    Directory(p.join(support.path, 'tinyasr-farsi-tzf7')),
   );
   return _NativeBackend(FarsiSpeechToText(model: model));
 }

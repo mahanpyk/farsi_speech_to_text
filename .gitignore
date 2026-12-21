@@ -33,3 +33,8 @@ pubspec.lock
 # Model weights are provisioned separately from the package.
 *.onnx
 /example/web/models/
+*.tzf
+*.tzf.gz
+*.onnx.gz
+/native/tinyasr/target/
+/native/tinyasr/web/wasm/target/

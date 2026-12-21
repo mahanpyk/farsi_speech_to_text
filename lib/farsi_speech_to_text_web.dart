@@ -1,4 +1,4 @@
-/// Browser speech recognition with the Persian Nemotron model.
+/// Browser speech recognition with the Persian TinyASR model.
 library;
 
 import 'dart:typed_data';
@@ -13,7 +13,8 @@ export 'src/farsi_transcript.dart';
 final class FarsiWebSpeechToText {
   /// Creates a browser recognizer with an optional model mirror.
   ///
-  /// [modelBaseUri] points to a directory serving the exact pinned model files.
+  /// [modelBaseUri] points to a directory serving the pinned TinyASR and VAD
+  /// gzip files.
   /// When omitted, the package uses its pinned Hugging Face model revision.
   /// Throws an [UnsupportedError] outside the browser.
   FarsiWebSpeechToText({Uri? modelBaseUri})
@@ -23,10 +24,10 @@ final class FarsiWebSpeechToText {
 
   /// Downloads, verifies, and loads the model in the browser.
   ///
-  /// The first download uses about 666 MB of origin-private file storage.
+  /// The first download uses about 38 MB of origin-private file storage.
   /// [onProgress] receives the fraction of model bytes available from zero to
-  /// one. A HTTPS or localhost page with WebAssembly and worker support is
-  /// required. Concurrent calls share the first callback.
+  /// one. An HTTPS or localhost page with WebAssembly, gzip decompression,
+  /// and worker support is required. Concurrent calls share the first callback.
   Future<void> prepare({void Function(double fraction)? onProgress}) =>
       _runtime.prepare(onProgress);
 

@@ -20,14 +20,7 @@ void main() {
   });
 
   test('reports a truncated model directory as missing', () async {
-    for (final name in [
-      'encoder.int8.onnx',
-      'decoder.int8.onnx',
-      'joiner.int8.onnx',
-      'tokens.txt',
-      'LICENSE',
-      'NOTICE',
-    ]) {
+    for (final name in ['fa.tzf', 'silero_vad.onnx']) {
       await File('${directory.path}/$name').writeAsString('incomplete');
     }
     expect(await model.isInstalled(), isFalse);

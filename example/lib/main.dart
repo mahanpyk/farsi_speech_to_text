@@ -5,25 +5,52 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
 
+import 'audio_meter.dart';
 import 'demo_backend.dart';
 import 'demo_backend_native.dart'
     if (dart.library.js_interop) 'demo_backend_web.dart';
 
+const _background = Color(0xFF0C1118);
+const _mint = Color(0xFF76E4C1);
+const _muted = Color(0xFFA0B1C2);
+const _coral = Color(0xFFFF827A);
+const _border = Color(0xFF2B3947);
+
 void main() => runApp(const FarsiDemo());
 
 class FarsiDemo extends StatelessWidget {
-  const FarsiDemo({super.key, this.locateBackend = createBackend});
+  const FarsiDemo({
+    super.key,
+    this.locateBackend = createBackend,
+    this.createRecorder = AudioRecorder.new,
+  });
 
   final Future<DemoBackend> Function() locateBackend;
+  final AudioRecorder Function() createRecorder;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'گفتار فارسی به متن',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(colorSchemeSeed: const Color(0xFF146C60)),
+    theme: ThemeData(
+      brightness: Brightness.dark,
+      colorSchemeSeed: _mint,
+      scaffoldBackgroundColor: _background,
+      fontFamily: 'Vazirmatn',
+      snackBarTheme: const SnackBarThemeData(
+        backgroundColor: _border,
+        contentTextStyle: TextStyle(
+          color: Colors.white,
+          fontFamily: 'Vazirmatn',
+        ),
+      ),
+    ),
     home: Directionality(
       textDirection: TextDirection.rtl,
-      child: _TranscriptionPage(locateBackend: locateBackend),
+      child: _TranscriptionPage(
+        locateBackend: locateBackend,
+        createRecorder: createRecorder,
+      ),
     ),
   );
 }
@@ -31,15 +58,21 @@ class FarsiDemo extends StatelessWidget {
 enum _Phase { checking, idle, downloading, opening, recording, finishing, file }
 
 class _TranscriptionPage extends StatefulWidget {
-  const _TranscriptionPage({required this.locateBackend});
+  const _TranscriptionPage({
+    required this.locateBackend,
+    required this.createRecorder,
+  });
 
   final Future<DemoBackend> Function() locateBackend;
+  final AudioRecorder Function() createRecorder;
 
   @override
   State<_TranscriptionPage> createState() => _TranscriptionPageState();
 }
 
 class _TranscriptionPageState extends State<_TranscriptionPage> {
+  final _meter = AudioMeter();
+  final _scroll = ScrollController();
   AudioRecorder? _recorder;
   DemoBackend? _backend;
   _Phase _phase = _Phase.checking;
@@ -57,6 +90,8 @@ class _TranscriptionPageState extends State<_TranscriptionPage> {
   @override
   void dispose() {
     if (_recorder case final recorder?) unawaited(recorder.dispose());
+    _meter.dispose();
+    _scroll.dispose();
     _backend?.dispose();
     super.dispose();
   }
@@ -101,6 +136,7 @@ class _TranscriptionPageState extends State<_TranscriptionPage> {
         ],
       );
       if (file == null || !mounted) return;
+      _meter.reset();
       setState(() => _transcript = '');
       final transcript = await _backend!.transcribeFile(file);
       if (mounted) setState(() => _transcript = transcript);
@@ -109,11 +145,12 @@ class _TranscriptionPageState extends State<_TranscriptionPage> {
 
   Future<void> _startRecording() async {
     await _run(_Phase.opening, () async {
-      final recorder = _recorder ??= AudioRecorder();
+      final recorder = _recorder ??= widget.createRecorder();
       if (!await recorder.hasPermission()) {
         throw StateError('دسترسی میکروفون را در تنظیمات دستگاه فعال کنید.');
       }
       if (!mounted) return;
+      _meter.reset();
       setState(() => _transcript = '');
 
       try {
@@ -122,6 +159,11 @@ class _TranscriptionPageState extends State<_TranscriptionPage> {
         )) {
           if (!mounted) break;
           setState(() => _transcript = result.text);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _scroll.hasClients) {
+              _scroll.jumpTo(_scroll.position.maxScrollExtent);
+            }
+          });
         }
       } finally {
         if (mounted && await recorder.isRecording()) await recorder.stop();
@@ -140,7 +182,11 @@ class _TranscriptionPageState extends State<_TranscriptionPage> {
     );
     if (!mounted) return;
     setState(() => _phase = _Phase.recording);
-    yield* stream;
+    await for (final bytes in stream) {
+      if (!mounted) break;
+      _meter.add(bytes);
+      yield bytes;
+    }
   }
 
   Future<void> _stopRecording() async {
@@ -187,118 +233,259 @@ class _TranscriptionPageState extends State<_TranscriptionPage> {
     _Phase.file => 'در حال باز کردن یا پردازش فایل…',
     _Phase.idle when _ready => 'آمادهٔ تبدیل آفلاین',
     _Phase.idle when _backend != null =>
-      'آماده‌سازی مدل · دانلود اولیه حدود ۶۶۶ مگابایت',
+      'آماده‌سازی مدل · دانلود اولیه حدود ۳۸ مگابایت',
     _Phase.idle => 'پوشهٔ مدل در دسترس نیست',
   };
 
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: _transcript));
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('متن کپی شد')));
+  }
+
+  static const _labelStyle = TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+  );
+  bool get _live => _phase == _Phase.recording || _phase == _Phase.finishing;
+
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final idle = _phase == _Phase.idle;
-    final recording = _phase == _Phase.recording;
-
+    final compact = MediaQuery.sizeOf(context).width < 560;
     return Scaffold(
       body: SafeArea(
         child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                Text(
-                  'گفتار فارسی به متن',
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                const SizedBox(height: 12),
-                Text(_status),
-                if (_phase == _Phase.downloading) ...[
-                  const SizedBox(height: 12),
-                  LinearProgressIndicator(value: _progress),
-                ],
-                const SizedBox(height: 24),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (!_ready && _backend != null)
-                      FilledButton.tonalIcon(
-                        onPressed: idle ? _download : null,
-                        icon: const Icon(Icons.download),
-                        label: const Text('آماده‌سازی مدل'),
-                      ),
-                    FilledButton.icon(
-                      onPressed: recording
-                          ? _stopRecording
-                          : idle && _ready
-                          ? _startRecording
-                          : null,
-                      icon: Icon(recording ? Icons.stop : Icons.mic_none),
-                      label: Text(recording ? 'توقف ضبط' : 'شروع ضبط'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: idle && _ready ? _openFile : null,
-                      icon: const Icon(Icons.audio_file_outlined),
-                      label: const Text('انتخاب فایل WAV'),
-                    ),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 16 : 32,
+              vertical: 24,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _header(compact),
+                  const SizedBox(height: 24),
+                  _recordingPanel(compact),
+                  if (_error case final error?) ...[
+                    const SizedBox(height: 14),
+                    Text(error, style: const TextStyle(color: _coral)),
                   ],
-                ),
-                if (_error case final error?) ...[
-                  const SizedBox(height: 12),
-                  Text(error, style: TextStyle(color: colors.error)),
+                  const SizedBox(height: 20),
+                  _controls(),
                 ],
-                const SizedBox(height: 24),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: colors.outlineVariant),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            const Expanded(child: Text('متن')),
-                            IconButton(
-                              onPressed: _transcript.isEmpty
-                                  ? null
-                                  : () async {
-                                      await Clipboard.setData(
-                                        ClipboardData(text: _transcript),
-                                      );
-                                      if (!context.mounted) return;
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text('متن کپی شد'),
-                                        ),
-                                      );
-                                    },
-                              tooltip: 'کپی متن',
-                              icon: const Icon(Icons.copy_outlined),
-                            ),
-                          ],
-                        ),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 120),
-                          child: SelectableText(
-                            _transcript.isEmpty
-                                ? 'متنِ گفتار اینجا نمایش داده می‌شود.'
-                                : _transcript,
-                            style: Theme.of(context).textTheme.bodyLarge,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _header(bool compact) => Row(
+    children: [
+      const Icon(Icons.graphic_eq_rounded, color: _mint, size: 34),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Text(
+          'گفتار فارسی به متن',
+          style: TextStyle(
+            fontSize: compact ? 21 : 28,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      const Text(
+        'TinyASR',
+        style: TextStyle(
+          color: _muted,
+          fontWeight: FontWeight.w600,
+          fontSize: 15,
+        ),
+      ),
+    ],
+  );
+
+  Widget _recordingPanel(bool compact) {
+    final idle = _phase == _Phase.idle;
+    final inset = compact ? 18.0 : 28.0;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xFF151E29),
+        border: Border.all(color: _border),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(inset),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _statusRow(),
+            if (_phase == _Phase.downloading)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: LinearProgressIndicator(value: _progress),
+              )
+            else if (_ready)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    size: Size.fromHeight(compact ? 76 : 102),
+                    painter: Waveform(_meter),
+                  ),
+                ),
+              ),
+            if (!_ready && _backend != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: FilledButton.tonalIcon(
+                  onPressed: idle ? _download : null,
+                  icon: const Icon(Icons.download),
+                  label: const Text('آماده‌سازی مدل'),
+                ),
+              ),
+            const Divider(height: 1, color: _border),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _live ? 'متن زنده' : 'متن گفتار',
+                    style: _labelStyle.copyWith(color: _live ? _mint : _muted),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _transcript.isEmpty ? null : _copy,
+                  tooltip: 'کپی متن',
+                  color: _muted,
+                  icon: const Icon(Icons.copy_rounded, size: 21),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            _transcriptText(compact),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statusRow() {
+    final recording = _phase == _Phase.recording;
+    final statusColor = recording
+        ? _coral
+        : _ready
+        ? _mint
+        : _muted;
+    return Row(
+      children: [
+        Icon(Icons.circle, size: 10, color: statusColor),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(_status, style: _labelStyle.copyWith(color: statusColor)),
+        ),
+        if (_live || _meter.elapsed != '00:00')
+          ListenableBuilder(
+            listenable: _meter,
+            builder: (context, _) => Text(
+              _meter.elapsed,
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(
+                fontSize: 18,
+                fontFeatures: [FontFeature.tabularFigures()],
+                letterSpacing: 1.5,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _transcriptText(bool compact) => ConstrainedBox(
+    constraints: BoxConstraints(minHeight: compact ? 130 : 108, maxHeight: 230),
+    child: SingleChildScrollView(
+      controller: _scroll,
+      child: SelectableText(
+        _transcript.isNotEmpty
+            ? _transcript
+            : _live
+            ? 'در حال گوش دادن…'
+            : 'متن گفتار اینجا نمایش داده می‌شود.',
+        style: TextStyle(
+          fontSize: _transcript.isEmpty
+              ? 17
+              : compact
+              ? 22
+              : 27,
+          height: 1.85,
+          color: _transcript.isEmpty ? _muted : const Color(0xFFF2F6FB),
+        ),
+      ),
+    ),
+  );
+
+  Widget _controls() {
+    final idle = _phase == _Phase.idle;
+    final recording = _phase == _Phase.recording;
+    final buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked =
+            constraints.maxWidth < 350 ||
+            MediaQuery.textScalerOf(context).scale(16) > 20;
+        final width = stacked
+            ? constraints.maxWidth
+            : (constraints.maxWidth - 14) / 2;
+        return Wrap(
+          spacing: 14,
+          runSpacing: 12,
+          children: [
+            SizedBox(
+              width: width,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: recording ? _coral : _mint,
+                  foregroundColor: _background,
+                  minimumSize: const Size(0, 54),
+                  shape: buttonShape,
+                  textStyle: _labelStyle.copyWith(fontFamily: 'Vazirmatn'),
+                ),
+                onPressed: recording
+                    ? _stopRecording
+                    : idle && _ready
+                    ? _startRecording
+                    : null,
+                icon: Icon(
+                  recording ? Icons.stop_rounded : Icons.mic_rounded,
+                  size: 25,
+                ),
+                label: Text(recording ? 'توقف ضبط' : 'شروع ضبط'),
+              ),
+            ),
+            SizedBox(
+              width: width,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFCED9E6),
+                  minimumSize: const Size(0, 54),
+                  shape: buttonShape,
+                  side: const BorderSide(color: _border),
+                  textStyle: _labelStyle.copyWith(fontFamily: 'Vazirmatn'),
+                ),
+                onPressed: idle && _ready ? _openFile : null,
+                icon: const Icon(Icons.audio_file_outlined),
+                label: const Text('انتخاب فایل WAV'),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

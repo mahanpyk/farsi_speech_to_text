@@ -21,12 +21,8 @@ void main() {
 
   test('checks file digests even when every size matches', () async {
     for (final entry in {
-      'LICENSE': 2629,
-      'NOTICE': 1401,
-      'tokens.txt': 15037,
-      'decoder.int8.onnx': 7257753,
-      'joiner.int8.onnx': 1735861,
-      'encoder.int8.onnx': 657573705,
+      'silero_vad.onnx': 2204103,
+      'fa.tzf': 40114515,
     }.entries) {
       final file = await File(
         '${directory.path}/${entry.key}',
@@ -42,7 +38,7 @@ void main() {
         isA<FarsiModelException>().having(
           (e) => e.path,
           'path',
-          endsWith('/LICENSE'),
+          endsWith('/silero_vad.onnx'),
         ),
       ),
     );
@@ -53,8 +49,8 @@ void main() {
     server.listen((request) {
       requests.add(request.uri.path);
       request.response
-        ..contentLength = 2629
-        ..add(List.filled(2629, 0));
+        ..contentLength = 1936861
+        ..add(List.filled(1936861, 0));
       request.response.close();
     });
     final client = _LocalClient(server.port);
@@ -68,12 +64,46 @@ void main() {
     }, createHttpClient: (_) => client);
 
     expect(requests, hasLength(1));
-    expect(requests.single, endsWith('/LICENSE'));
+    expect(requests.single, endsWith('/silero_vad.onnx.gz'));
     expect(progress, isNotEmpty);
     expect(progress.first, 0);
     expect(progress.last, greaterThan(0));
     expect(await directory.list().toList(), isEmpty);
   });
+
+  test(
+    'installs both pinned archives and reuses their decompressed files',
+    () async {
+      final archiveDirectory = Directory(
+        Platform.environment['FARSI_TEST_ARCHIVES']!,
+      );
+      final requests = <String>[];
+      server.listen((request) async {
+        final name = request.uri.pathSegments.last;
+        requests.add(name);
+        final archive = File('${archiveDirectory.path}/$name');
+        request.response.contentLength = await archive.length();
+        await request.response.addStream(archive.openRead());
+        await request.response.close();
+      });
+      final client = _LocalClient(server.port);
+      final progress = <double>[];
+      await HttpOverrides.runZoned(() async {
+        await model.download(onProgress: progress.add);
+        expect(await model.isInstalled(), isTrue);
+        await FarsiModel.at(directory).verify();
+        expect(await directory.list().length, 2);
+        await model.download();
+      }, createHttpClient: (_) => client);
+
+      expect(requests, ['silero_vad.onnx.gz', 'fa.tzf.gz']);
+      expect(progress.first, 0);
+      expect(progress.last, 1);
+    },
+    skip: Platform.environment['FARSI_TEST_ARCHIVES'] == null
+        ? 'Requires the two pinned model archives.'
+        : false,
+  );
 
   test('retries a failed HTTP response and shares the download', () async {
     var requests = 0;

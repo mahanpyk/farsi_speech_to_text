@@ -51,6 +51,47 @@ void main() {
         },
       );
 
+      test('emits live text before the microphone stream closes', () async {
+        final source = StreamController<Uint8List>();
+        final partial = Completer<FarsiTranscript>();
+        final finalResult = Completer<FarsiTranscript>();
+        final subscription = recognizer
+            .transcribePcm16(source.stream)
+            .listen(
+              (event) {
+                if (event.isFinal) {
+                  finalResult.complete(event);
+                } else if (event.text.isNotEmpty && !partial.isCompleted) {
+                  partial.complete(event);
+                }
+              },
+              onError: (Object error, StackTrace stack) {
+                if (!partial.isCompleted) partial.completeError(error, stack);
+                if (!finalResult.isCompleted) {
+                  finalResult.completeError(error, stack);
+                }
+              },
+            );
+        addTearDown(subscription.cancel);
+        addTearDown(source.close);
+        await source.addStream(_chunks(pcm));
+        expect(
+          (await partial.future.timeout(const Duration(seconds: 10))).text,
+          isNotEmpty,
+        );
+        expect(finalResult.isCompleted, isFalse);
+        await source.close();
+        expect((await finalResult.future).text, wavTranscript);
+      });
+
+      test('emits an empty final transcript for an empty source', () async {
+        final result = await recognizer
+            .transcribePcm16(const Stream.empty())
+            .single;
+        expect(result.text, isEmpty);
+        expect(result.isFinal, isTrue);
+      });
+
       test('cancels an open PCM source before it emits a transcript', () async {
         final listening = Completer<void>();
         final canceled = Completer<void>();
@@ -76,7 +117,7 @@ void main() {
       });
     },
     skip: modelPath == null || wavPath == null
-        ? 'Requires the pinned model, native Sherpa library and demo WAV.'
+        ? 'Requires the pinned model, native TinyASR library and demo WAV.'
         : false,
   );
 }

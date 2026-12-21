@@ -1,10 +1,18 @@
 # farsi_speech_to_text
 
-`farsi_speech_to_text` turns Persian speech into text in Flutter. Transcribe a WAV file or stream microphone audio for interim and final text. The package runs Mehdi Allahyari's Persian fine-tune of NVIDIA Nemotron with sherpa-onnx. Audio and transcripts stay on the device. Once the model is available locally, inference works offline.
+Show Persian text as people speak in your Flutter app. Each update revises the transcript in place. Stop recording to get the final text, or transcribe an existing WAV file.
+
+- **On-device recognition.** Audio and transcripts stay on the device. Recognition works offline once the model is available.
+- **37.8 MB download.** The Persian TinyASR INT4 model and Silero voice activity detector take 42.3 MB on disk after extraction on native platforms.
+- **Live feedback.** On an Apple M3 Pro, the recognizer produced its first words after 1.4 seconds of input audio and processed the entire 7.74-second [sample](#demo) in 1.54 seconds when fed without pauses.
+
+![The dark Flutter example recording Persian speech with a waveform, elapsed time and a live right-to-left transcript](doc/demo/live-transcription.png)
+
+[Run the example](example/README.md) · [Stream microphone audio](#transcribe-live-pcm-audio) · [Use Flutter Web](#flutter-web)
 
 ## Quick start
 
-The package requires Flutter 3.41 or later and Dart 3.11 or later. For a first run, try the example in Chrome or on macOS. The first run needs an internet connection and storage for the **666.6 MB** model download.
+The package requires Flutter 3.41 or later and Dart 3.11 or later. For a first run, try the example in Chrome or on macOS. The first run needs an internet connection and storage for the **37.8 MB** model download. Native builds also require a stable Rust toolchain.
 
 ### Get your first transcript
 
@@ -19,9 +27,11 @@ flutter run -d chrome
 
 On macOS with the Flutter desktop toolchain configured, you can run `flutter run -d macos` instead. See the [example setup](example/README.md) for other devices.
 
-1. [Download the 8-second Persian WAV][demo-wav]. It is already in the required mono, 16-bit PCM format at 16 kHz.
-2. In the app, select **آماده‌سازی مدل** (Prepare model) and wait for the download to finish.
-3. Select **انتخاب فایل WAV** (Choose WAV file), open `fa_ir_0320.wav`, and look under **متن** (Transcript). See the [example result](#demo) below.
+1. Select **آماده‌سازی مدل** (Prepare model) if prompted.
+2. Select **شروع ضبط** (Start recording), allow microphone access and speak Persian. Watch the waveform and the changing text under **متن زنده** (Live transcript).
+3. Select **توقف ضبط** (Stop recording) to finalize the text. Use the copy icon to copy it.
+
+To try the same example without a microphone, [download the Persian WAV][demo-wav], select **انتخاب فایل WAV** (Choose WAV file) and open `fa_ir_0320.wav`.
 
 ### Add it to your Flutter app
 
@@ -58,11 +68,11 @@ For Flutter Web, read the selected file as bytes and use the [browser API](#flut
 
 ## Demo
 
-[Play the Persian input clip][demo-player] or [download the WAV][demo-wav]. The Flutter example in Chrome returned this text for that file.
+[Play the Persian input clip][demo-player] or [download the WAV][demo-wav]. The screenshot above shows the example receiving this clip through a virtual microphone in Chrome. TinyASR returned the following final transcript for the file.
 
-> در آب و هوای گرم خاورمیانه خانه زیاد اهمیت نداشت
+> در آب و هوای گرم خاورمیانه، خانه زیاد اهمیت نداشت.
 
-![The Flutter example in Chrome displaying the Persian transcript after WAV transcription](doc/demo/wav-transcription.webp)
+In a native test on an Apple M3 Pro, TinyASR produced 11 interim updates and processed the clip at **5× real time**. The test fed 100 ms chunks of 16 kHz mono PCM16 as fast as possible. The median of five timed runs with two CPU threads was 1.54 s, including model loading and finalization. The first update came after 1.4 s of audio had been supplied. Actual microphone latency depends on the device, speech and input buffering.
 
 The clip is from [Google FLEURS](https://huggingface.co/datasets/google/fleurs), distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and used here as provided by [FluidInference](https://huggingface.co/datasets/FluidInference/fleurs-full).
 
@@ -73,16 +83,16 @@ The clip is from [Google FLEURS](https://huggingface.co/datasets/google/fleurs),
 
 The package requires Flutter 3.41+ and Dart 3.11+. The example includes a runner for each platform listed below.
 
-| Platform | Verified on the development toolchain |
+| Platform | Native runtime target |
 | --- | --- |
-| Android | Built a signed arm64 release APK |
-| iOS | Transcribed a WAV in the iOS 26.5 simulator and built an unsigned arm64 release app |
-| macOS | Transcribed WAV and chunked PCM on Apple Silicon and built a universal release app |
-| Linux | Transcribed a Persian WAV using the native library on Debian arm64 in Docker |
-| Windows | Transcribed a Persian WAV using the x64 native library under Wine |
-| Web | Transcribed Persian WAV and streamed PCM in desktop Chrome 157 with both JavaScript and WebAssembly Flutter release builds |
+| Android | Rust Android target plus Android NDK |
+| iOS | Rust iOS device or simulator target |
+| macOS | Rust macOS target |
+| Linux | Rust Linux target and native linker |
+| Windows | Rust Windows MSVC target |
+| Web | Bundled TinyASR WebAssembly runtime, no Rust installation required |
 
-Flutter verification used Flutter 3.50 and Dart 3.14. Linux and Windows verification covered the native libraries. The Flutter desktop runners still require a build and test on their respective host operating systems. See the [sherpa-onnx architecture matrix](https://pub.dev/packages/sherpa_onnx#supported-platforms).
+Install [Rust](https://rustup.rs/) for native builds. Flutter builds the bundled TinyASR source as a native asset. Install the Rust target corresponding to the device architecture, for example `rustup target add aarch64-linux-android` for Android arm64 or `rustup target add aarch64-apple-ios` for an iOS device. Universal macOS release builds require both `aarch64-apple-darwin` and `x86_64-apple-darwin`. See the [example setup](example/README.md).
 
 ## Install from a local checkout
 
@@ -96,12 +106,12 @@ dependencies:
 
 ## Prepare the model
 
-Use a writable directory dedicated to this model. Call `download()` when the user chooses to install the model. The initial download is **666.6 MB (635.7 MiB)**. Reuse a `FarsiModel` instance when transcribing multiple files to keep its successful integrity check cached.
+Use a writable directory dedicated to this model. Call `download()` when the user chooses to install the model. The initial download is **37.8 MB (36.0 MiB)**. Reuse a `FarsiModel` instance when transcribing multiple files to keep its successful integrity check cached.
 
 - `isInstalled()` checks that all required files are present and match their expected sizes.
 - `verify()` checks SHA-256 digests. Recognition calls it automatically on first use. Keep the verified files in place for the lifetime of that `FarsiModel` instance.
 - `download()` fetches the pinned model and reuses files whose digests already match. Its optional callback receives a fraction from 0 to 1.
-- To set up on an offline device, copy `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt`, `LICENSE`, and `NOTICE` to the model directory. Use the exact files from the [pinned ONNX revision](https://huggingface.co/mentisialog/sherpa-onnx-nemotron-asr-streaming-farsi-1120ms-int8/tree/773e3d8f6ce043100a5dff6083271aa7811299bd).
+- To set up on an offline device, decompress `fa.tzf.gz` and `silero_vad.onnx.gz` from the [pinned TinyASR revision](https://huggingface.co/TelegramMessenger/TinyASR/tree/444b8ff30da9237f4b0e9532bf483d158dde40cb/models) into the model directory as `fa.tzf` and `silero_vad.onnx`.
 
 The native recognizer uses two CPU threads by default. Set `numThreads` to a value from 1 to 32 to tune it for your device.
 
@@ -168,9 +178,9 @@ Future<String> transcribeBrowserWav(Uint8List wavBytes) async {
 
 For live audio, use `transcribePcm16` with the same mono, 16 kHz PCM format as the native API. Run one transcription at a time per recognizer. Reuse it for subsequent sessions and call `dispose()` when finished.
 
-The first preparation downloads the 666.6 MB model. The browser stores it in OPFS for that origin. Clearing site storage removes the cached model. Model preparation also requires memory to verify and load the weights. Start with a current desktop Chromium browser and measure peak memory on the browsers and devices you target. Deploy and cache the Flutter app and WebAssembly runtime assets as well if the page needs to open offline. [Flutter Web build guide](https://docs.flutter.dev/platform-integration/web/building)
+The first preparation downloads 37.8 MB of compressed model files. The browser stores it in OPFS for that origin. Clearing site storage removes the cached model. Model preparation also requires memory to verify and load the weights. Start with a current desktop Chromium browser and measure peak memory on the browsers and devices you target. Deploy and cache the Flutter app and WebAssembly runtime assets as well if the page needs to open offline. [Flutter Web build guide](https://docs.flutter.dev/platform-integration/web/building)
 
-The default model source is Hugging Face. To serve the model from a mirror, pass its directory URL to `modelBaseUri` and host the exact pinned files with byte-range support. For a cross-origin mirror, allow the app's origin using CORS and expose `Content-Range`.
+The default model source is Hugging Face. To serve the model from a mirror, pass its directory URL to `modelBaseUri` and host the exact pinned gzip files. For a cross-origin mirror, allow the app's origin using CORS.
 
 The browser API reports malformed audio as a `FormatException` and unavailable browser capabilities, a failed download, or overlapping recognition as a `StateError`. For browser microphone capture, use your recorder's browser permission flow.
 
@@ -180,7 +190,7 @@ Build with `flutter build web` or `flutter build web --wasm` and serve the entir
 
 | Error | Meaning |
 | --- | --- |
-| `FarsiModelException` | A model file is missing, truncated, or has an unexpected digest. Call `download()` to repair the model, or restore the pinned files. |
+| `FarsiModelException` | A model file is missing, truncated, or has an unexpected digest. Call `download()` to repair the model, or restore the pinned decompressed files. |
 | `FileSystemException` | The WAV path or the model storage is inaccessible. `FarsiModelException` is a subtype, so catch it first when distinguishing the two. |
 | `FormatException` | The WAV could not be decoded, or the PCM stream ended midway through a sample. |
 | Network or timeout error | The download did not complete. Check connectivity and retry `download()`. |
@@ -189,37 +199,19 @@ Stream errors arrive on the result stream. Wrap an `await for` loop in a `try`/`
 
 ## Model, privacy, and app size
 
-The package uses the `fa-IR` prompt and the INT8 ONNX export with a 1.12-second look-ahead. The model typically writes numbers as words and uses limited punctuation. Recognition runs on the CPU in a background isolate on native platforms. The initial HTTPS transfer fetches model files from Hugging Face. Recognition reads local model files and audio.
+The package uses TinyASR's Persian INT4 model with live streaming and voice activity detection. Recognition runs on the CPU in a background isolate on native platforms and in a dedicated Web Worker in the browser. The initial HTTPS transfer fetches model files from Hugging Face. Recognition reads local model files and audio.
 
-The package archive, the compiled app, and the model occupy different amounts of space. To measure the package's contribution to an app, compare release builds with the same Flutter SDK, build settings, and target architecture. App stores can further process release artifacts for a device. [Flutter app size guide](https://docs.flutter.dev/perf/app-size)
+| Model content | Download | Installed native |
+| --- | ---: | ---: |
+| Persian ASR | 35,815,690 bytes | 40,114,515 bytes |
+| Silero VAD | 1,936,861 bytes | 2,204,103 bytes |
+| **Total** | **37,752,551 bytes** | **42,318,618 bytes** |
 
-| Item | How to measure |
-| --- | --- |
-| Source archive | From the package root, run `dart pub publish --dry-run` and read the reported compressed size. |
-| Release artifact | For Android, build with `flutter build apk --release --split-per-abi` and measure the APK for your target ABI. On macOS, build with `flutter build macos --release` and measure the resulting app bundle. For iOS, `flutter build ios --release --no-codesign` gives a local unsigned bundle for comparison. |
-| Model files | Sum the byte sizes of the six installed files. The pinned model occupies **666,586,386 bytes** in file content. |
-
-### Example release measurements
-
-These are local builds with Flutter 3.50 and Dart 3.14. The baseline keeps the same demo UI and other dependencies and replaces recognition with stubs. Sizes use decimal megabytes (MB). The model is a separate download.
-
-| Platform and artifact | Baseline | With recognition | Increase |
-| --- | ---: | ---: | ---: |
-| Android arm64 APK | 16.48 MB | 44.15 MB | 27.67 MB |
-| iOS arm64 app bundle (unsigned) | 16.22 MB | 42.88 MB | 26.66 MB |
-| macOS universal app bundle (arm64 + x86_64) | 42.56 MB | 101.50 MB | 58.94 MB |
-
-Native builds exclude the web worker and its WebAssembly assets. The browser worker loads **15.36 MB** of raw JavaScript and WebAssembly recognition runtime assets in the JavaScript release build. The transfer size depends on HTTP compression and caching.
-
-### Accuracy and memory
-
-Mentisialog reports **15.1% word error rate** over 50 Persian FLEURS clips as recorded and about **1.7 GB peak RAM** on an Apple M4 with two CPU threads. Those measurements apply to the exporter’s setup. Check performance and peak memory with your audio on the devices you plan to support. [ONNX model benchmarks](https://huggingface.co/mentisialog/sherpa-onnx-nemotron-asr-streaming-farsi-1120ms-int8#accuracy-and-speed-indicative)
+The model downloads separately from the app. Release artifact sizes depend on the target architecture and Flutter build settings.
 
 ## Acknowledgments and licenses
 
-Thank you to **Mehdi Allahyari (مهدی اللهیاری)** for adapting NVIDIA Nemotron for Persian and sharing the training, evaluation, and inference code. This package uses the Persian model developed in his repository. [Original repository](https://github.com/mallahyari/nemotron-asr-streaming-farsi) · [Original model card](https://huggingface.co/mehdi-hf/nemotron-asr-streaming-farsi)
-
-Thanks to Mentisialog for the INT8 ONNX export and to the sherpa-onnx contributors for the inference runtime. This package and the original repository code use Apache 2.0. The downloaded model uses NVIDIA's OpenMDW License Agreement 1.1. Model downloads include the model's `LICENSE` and `NOTICE` files. [Package license](LICENSE) · [ONNX export and license](https://huggingface.co/mentisialog/sherpa-onnx-nemotron-asr-streaming-farsi-1120ms-int8#licence-and-attribution) · [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
+The recognition runtime and Persian model come from [TinyASR](https://github.com/dkaraush/tinyasr) and [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR), respectively. The upstream Rust source is included under [native/tinyasr](native/tinyasr) with its [GPL-3.0 license](native/tinyasr/LICENSE). The existing Dart code is licensed under [Apache 2.0](LICENSE). Distribution of the combined TinyASR-based app must comply with the applicable GPL terms, including corresponding source requirements. The model repository also specifies GPL-3.0. See the upstream repositories for attribution and original licenses.
 
 ## Contributing
 

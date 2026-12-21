@@ -1,5 +1,5 @@
 name: farsi_speech_to_text
-description: Offline Persian speech recognition for Flutter using the Nemotron Farsi model, with support for WAV files and live PCM audio.
+description: Offline Persian speech recognition for Flutter using the compact TinyASR Persian model, with support for WAV files and live PCM audio.
 version: 0.1.1
 repository: https://github.com/mahanpyk/farsi_speech_to_text
 issue_tracker: https://github.com/mahanpyk/farsi_speech_to_text/issues
@@ -26,7 +26,9 @@ platforms:
 dependencies:
   crypto: ^3.0.7
   path: ^1.9.1
-  sherpa_onnx: '>=2.0.1 <2.1.0'
+  ffi: ^2.2.0
+  hooks: ^2.0.0
+  code_assets: '>=1.0.0 <3.0.0'
   web: ^1.1.0
 
 dev_dependencies:
@@ -37,4 +39,6 @@ dev_dependencies:
 flutter:
   assets:
     - path: assets/farsi_worker.js
+      platforms: [web]
+    - path: assets/tinyasr.wasm
       platforms: [web]
