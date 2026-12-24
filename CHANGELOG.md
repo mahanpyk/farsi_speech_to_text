@@ -1,11 +1,22 @@
-## Unreleased
+## 0.2.0
 
-- Switch live Persian transcription and WAV recognition to TinyASR's INT4 TZF7 model with Silero VAD.
-- Verify the compressed downloads and extracted files. The size figures below include the voice activity detector for TinyASR and exclude app binaries.
-- Build the native runtime from pinned Rust source and use the same recognition engine in the browser.
-- Give the Flutter example a dark launch screen and recording view with a live waveform, elapsed time and a Persian transcript that updates as you speak.
+Persian microphone and WAV transcription now use TinyASR INT4 with Silero voice activity detection. The combined download is **37.8 MB**, down 94.3% from 0.1.1. Recognition stays on the device.
+
+### Upgrading from 0.1.x
+
+- **Native builds require Rust.** Install stable Rust and the target for each platform you build. Flutter compiles the bundled runtime through a build hook. See [native setup](native/README.md).
+- **Prepare the model again.** Existing Nemotron files are incompatible. On native platforms, use a dedicated directory and call `FarsiModel.download()`. The installer checks the compressed and extracted files with SHA-256. It leaves old downloads in place.
+- **Update web deployments.** Deploy the worker and `tinyasr.wasm` together. Call `FarsiWebSpeechToText.prepare()` to populate the new browser cache. Custom mirrors must serve the pinned `fa.tzf.gz` and `silero_vad.onnx.gz` archives. See [web setup](README.md#flutter-web).
+- **Review licensing before distribution.** The bundled TinyASR runtime and Persian model use the GPL. See [licenses and attribution](README.md#acknowledgments-and-licenses).
+
+### Live transcription and demo
+
+- Keep using `transcribePcm16` with mono 16 kHz PCM16 audio. Each interim result replaces the displayed text. Closing the input produces the final transcript.
+- The [Flutter example](example/README.md) opens in dark mode and shows a waveform, elapsed time and a live right-to-left Persian transcript. Stop recording to finalize and copy the text.
 
 ### Model size and performance
+
+Sizes include Silero VAD for TinyASR and exclude the app binary. MB uses decimal units.
 
 | Metric | Nemotron INT8 | TinyASR INT4 | Change |
 | --- | ---: | ---: | ---: |

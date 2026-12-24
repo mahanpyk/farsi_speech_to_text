@@ -20,9 +20,9 @@
 
 <!-- Give the result for this PR's fork or branch run and link it when available. If the run is pending, give the current status. -->
 
-### Main CI
+### Base branch CI
 
-<!-- Link a relevant main run and describe what it verified. Use N/A with a reason when no main run applies to this change. -->
+<!-- Link a relevant run on the target branch (develop or main) and describe what it verified. Use N/A with a reason if none applies. -->
 
 ## Documentation and compatibility
 
