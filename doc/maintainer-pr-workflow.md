@@ -1,19 +1,20 @@
 # Maintaining pull requests
 
+## Merge changes
+
+Use `develop` as the default branch for daily work and incoming pull requests. When the changes on `develop` are ready, [open a pull request from develop to main](https://github.com/mahanpyk/farsi_speech_to_text/compare/main...develop?expand=1). Review the full diff, resolve conversations and wait for **Required checks**. Prefer a merge commit for this step so Git keeps the shared history for the next promotion. Keep `develop` after the merge.
+
 ## Run the checks
 
-Use the Flutter version and commands in the [contributor guide](../CONTRIBUTING.md) for local feedback. The [CI workflow](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. It checks changed Dart formatting, analyzes and tests the package and example, reports line coverage, audits the workflow, and verifies the supported Flutter versions and example builds. It reports the aggregate result as **Required checks**. Keep that job name stable and unique so GitHub can associate it with the default-branch rule.
+Use the Flutter version and commands in the [contributor guide](../CONTRIBUTING.md) for local feedback. The [CI workflow](../.github/workflows/ci.yml) runs on pull requests targeting either `develop` or `main` and on pushes to both branches. It checks changed Dart formatting, analyzes and tests the package and example, reports line coverage, audits the workflow, and verifies the supported Flutter versions and example builds. It reports the aggregate result as **Required checks**. Keep that job name stable and unique so GitHub can associate it with the protection rule for `main`.
 
 For a pull request from a fork, look for its checks in the base repository. GitHub may ask a maintainer to approve the workflow run, especially for first-time contributors. Review proposed workflow changes before approving the run. Approving a run and approving the pull request are separate actions. The PR workflow uses a read-only token and public dependencies, which also allows Dependabot PRs to run it. [GitHub Actions pull request events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)
 
-## Enable merge requirements on GitHub
+## Protect main
 
-1. Land the CI workflow and open a pull request that reports a successful **Required checks** run. Confirm GitHub Actions is the source of the check.
-2. With repository admin access, open **Settings → Rulesets → New ruleset → Import a ruleset** and select [default-branch.json](../.github/rulesets/default-branch.json). Review the imported rules and save with enforcement **Disabled**. The target follows the repository's default branch. If you rename `main`, update the CI branch filters to match.
-3. Confirm a second maintainer with write access can approve pull requests. Review the status check source, one required approval, stale approval dismissal, and conversation resolution in the imported ruleset.
-4. When the check and approval are available, edit the ruleset and switch enforcement to **Active**. Open or update a test PR and confirm GitHub requires the CI result, a human approval, and resolved conversations before merging.
+The **Protect main** ruleset targets `refs/heads/main` explicitly. It blocks deletion, force pushes and direct pushes. Pull requests must pass **Required checks** from GitHub Actions and resolve all review threads. The ruleset allows a sole maintainer to merge without a second approval.
 
-The JSON in the repository is the import template. The repository settings control enforcement after import. GitHub documents ruleset availability by plan and repository visibility. [GitHub ruleset import and enforcement](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository#importing-prebuilt-rulesets)
+To restore these settings, import [main.json](../.github/rulesets/main.json) under **Settings → Rulesets**. The template starts disabled. Verify the branch and check source, then switch enforcement to **Active**. If an independent reviewer is available, you can increase the required approval count.
 
 If **Required checks** is waiting for a status, check that the workflow ran for the current PR commit and that any fork approval is complete. Compare the check name and source with the imported rule. [Troubleshooting required status checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules)
 

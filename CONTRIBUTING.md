@@ -4,7 +4,9 @@ Describe the problem and expected behavior in the pull request. Link an existing
 
 ## Open a pull request
 
-If you use a fork, branch from the upstream default branch, push the change to your fork, and open the pull request against the upstream default branch. Use a draft while the evidence is still incomplete. The [pull request template](.github/pull_request_template.md) asks for the behavior change, actual validation, and any documentation or compatibility impact.
+Start from `develop`, the default branch, and target `develop` when opening a pull request. If you use a fork, sync it with upstream `develop` before branching. Maintainers promote tested changes from `develop` to `main` through a separate pull request.
+
+Use a draft while the evidence is still incomplete. The [pull request template](.github/pull_request_template.md) asks for the behavior change, actual validation, and any documentation or compatibility impact.
 
 Update public API doc comments, the English README, the changelog, or the example when the change affects what callers need to know. For an API or platform change, describe the impact on existing callers and how they can adapt.
 
@@ -33,7 +35,7 @@ For browser inference changes, use the example in Chrome with the pinned model a
 
 For model changes, report the pinned revision and digests of changed files. For runtime changes, give the exact dependency version. Include the sample and platform used to verify recognition. If distribution size changes, compare release builds with the same target architecture, SDK, and settings. Report the package archive, compiled app, and downloaded model sizes separately. [Model provenance and size methodology](README.md#model-privacy-and-app-size)
 
-In the pull request, record the commands and observed results. Give a reason for any check marked `N/A`. For an applicable check you could not run, state what remains unverified. Report local results, this pull request's GitHub Actions result, and any `main` GitHub Actions result separately. Fork runs may be pending maintainer approval.
+In the pull request, record the commands and observed results. Give a reason for any check marked `N/A`. For an applicable check you could not run, state what remains unverified. Report local results, this pull request's GitHub Actions result, and any base branch results separately. Fork runs may be pending maintainer approval.
 
 The `CI` workflow checks formatting on changed Dart files, analysis, tests, and example builds. Its aggregate check is named `Required checks`. The regular CI jobs use lightweight tests. Provide separate evidence for any real-model or device behavior your change relies on.
 
