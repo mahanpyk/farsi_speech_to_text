@@ -1,19 +1,23 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
-import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import 'farsi_model.dart';
 import 'farsi_transcript.dart';
 import 'pcm16_decoder.dart';
+import 'tinyasr_bindings.dart' as tiny;
+import 'tinyasr_events.dart';
+import 'wav_pcm16.dart';
 
 const _sampleRate = 16000;
 
-/// Recognizes Persian speech locally with the fine-tuned Nemotron model.
+/// Recognizes Persian speech locally with the compact TinyASR model.
 final class FarsiSpeechToText {
   /// Creates a recognizer backed by [model] and [numThreads] CPU threads.
   FarsiSpeechToText({required this.model, this.numThreads = 2}) {
@@ -132,7 +136,7 @@ Future<void> _decodeStream((SendPort, String, int) options) async {
         final String text;
         try {
           decoder.finish();
-          text = hasAudio ? engine.finish(_sampleRate) : '';
+          text = hasAudio ? engine.finish() : '';
         } on FormatException catch (error) {
           replies.send(error);
           break;
@@ -147,7 +151,8 @@ Future<void> _decodeStream((SendPort, String, int) options) async {
       final samples = decoder.add(bytes);
       if (samples.isNotEmpty) {
         hasAudio = true;
-        if (engine.add(samples, _sampleRate)) previous = engine.text;
+        engine.add(samples);
+        previous = engine.text;
       }
       replies.send(previous);
     }
@@ -158,109 +163,85 @@ Future<void> _decodeStream((SendPort, String, int) options) async {
 }
 
 String _decodeWav(String path, String directory, int threads) {
-  sherpa.initBindings();
-  final wave = sherpa.readWave(path);
-  if (wave.samples.isEmpty || wave.sampleRate <= 0) {
-    throw FormatException('Expected a non-empty mono, 16-bit PCM WAV.', path);
-  }
-
-  final engine = _Engine.open(directory, threads, inputRate: wave.sampleRate);
+  final samples = decodeWavPcm16(File(path).readAsBytesSync());
+  final engine = _Engine.open(directory, threads);
   try {
-    for (
-      var offset = 0;
-      offset < wave.samples.length;
-      offset += wave.sampleRate
-    ) {
-      final end = math.min(offset + wave.sampleRate, wave.samples.length);
-      engine.add(
-        Float32List.sublistView(wave.samples, offset, end),
-        wave.sampleRate,
-      );
+    const chunkSize = _sampleRate ~/ 10;
+    for (var offset = 0; offset < samples.length; offset += chunkSize) {
+      final end = math.min(offset + chunkSize, samples.length);
+      engine.add(Float32List.sublistView(samples, offset, end));
     }
-    return engine.finish(wave.sampleRate);
+    return engine.finish();
   } finally {
     engine.close();
   }
 }
 
 final class _Engine {
-  _Engine(this._recognizer, this._stream);
+  _Engine(this._models, this._session);
 
-  factory _Engine.open(
-    String directory,
-    int threads, {
-    int inputRate = _sampleRate,
-  }) {
-    sherpa.initBindings();
-    final recognizer = sherpa.OnlineRecognizer(
-      sherpa.OnlineRecognizerConfig(
-        feat: const sherpa.FeatureConfig(
-          sampleRate: _sampleRate,
-          featureDim: 128,
-        ),
-        model: sherpa.OnlineModelConfig(
-          transducer: sherpa.OnlineTransducerModelConfig(
-            encoder: p.join(directory, encoderName),
-            decoder: p.join(directory, decoderName),
-            joiner: p.join(directory, joinerName),
-          ),
-          tokens: p.join(directory, tokensName),
-          numThreads: threads,
-          debug: false,
-        ),
-        enableEndpoint: false,
-      ),
-    );
-
-    sherpa.OnlineStream? stream;
-    try {
-      stream = recognizer.createStream();
-      stream.setOption(key: 'language', value: 'fa-IR');
-      // The exported streaming model can miss the first word without priming.
-      stream.acceptWaveform(
-        samples: Float32List(inputRate ~/ 2),
-        sampleRate: inputRate,
+  factory _Engine.open(String directory, int threads) {
+    final models = using((arena) {
+      const errorLength = 512;
+      final error = arena<Uint8>(errorLength).cast<Utf8>();
+      final models = tiny.loadModels(
+        p.join(directory, modelName).toNativeUtf8(allocator: arena),
+        p.join(directory, vadName).toNativeUtf8(allocator: arena),
+        error,
+        errorLength,
       );
-      return _Engine(recognizer, stream);
+      if (models == nullptr) {
+        throw FarsiModelException(
+          'TinyASR could not load the model: ${error.toDartString()}',
+          directory,
+        );
+      }
+      return models;
+    });
+    try {
+      tiny.setThreads(models, threads);
+      final session = using((arena) {
+        final language = 'fa'.toNativeUtf8(allocator: arena);
+        return tiny.newSession(models, language, language, nullptr, 4, 0);
+      });
+      if (session == nullptr) {
+        throw StateError('TinyASR could not open a session.');
+      }
+      return _Engine(models, session);
     } catch (_) {
-      stream?.free();
-      recognizer.free();
+      tiny.freeModels(models);
       rethrow;
     }
   }
 
-  final sherpa.OnlineRecognizer _recognizer;
-  final sherpa.OnlineStream _stream;
+  final Pointer<tiny.TinyAsrModels> _models;
+  final Pointer<tiny.TinyAsrSession> _session;
+  final _events = TinyAsrEvents();
 
-  String get text => _recognizer.getResult(_stream).text.trim();
+  String get text => _events.text;
 
-  bool add(Float32List samples, int sampleRate) {
-    _stream.acceptWaveform(samples: samples, sampleRate: sampleRate);
-    return _decodeAvailable();
+  void add(Float32List samples) {
+    using((arena) {
+      final pcm = arena<Float>(samples.length);
+      pcm.asTypedList(samples.length).setAll(0, samples);
+      _apply(tiny.pushSession(_session, pcm, samples.length));
+    });
   }
 
-  String finish(int sampleRate) {
-    // One 1120 ms encoder window of silence lets the model flush short tails.
-    _stream.acceptWaveform(
-      samples: Float32List(sampleRate * 112 ~/ 100),
-      sampleRate: sampleRate,
-    );
-    _stream.inputFinished();
-    _decodeAvailable();
+  String finish() {
+    _apply(tiny.finishSession(_session));
     return text;
   }
 
-  bool _decodeAvailable() {
-    var decoded = false;
-    while (_recognizer.isReady(_stream)) {
-      _recognizer.decode(_stream);
-      decoded = true;
+  void _apply(Pointer<Utf8> events) {
+    if (events == nullptr) {
+      throw StateError('TinyASR did not return session events.');
     }
-    return decoded;
+    _events.add(events.toDartString());
   }
 
   void close() {
-    _stream.free();
-    _recognizer.free();
+    tiny.freeSession(_session);
+    tiny.freeModels(_models);
   }
 }

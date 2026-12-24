@@ -23,13 +23,13 @@ Run the checks that apply to your change.
 | --- | --- |
 | Changed Dart files | `dart format --output=none --set-exit-if-changed path/to/changed.dart` |
 | Package analysis and VM tests | `flutter analyze lib test` and `flutter test` |
-| Browser adapter tests | `flutter test --platform chrome test/web` |
+| Browser adapter tests | `flutter test --platform chrome test/web` and `node --test test/web/farsi_worker_test.cjs` |
 | Flutter example | `cd example`, then `flutter analyze` and `flutter test` |
 | Example release build | Run `flutter build` for the affected target from `example/`. For Web changes, check both `flutter build web` and `flutter build web --wasm` when relevant. |
 
-For changes to native WAV or PCM recognition, the opt-in `test/native_recognition_test.dart` suite uses the exact pinned model and real Persian speech. Set `FARSI_TEST_MODEL` to the directory that contains the pinned files and `FARSI_TEST_WAV` to a canonical mono, 16 kHz PCM16 WAV fixture. Make the target Sherpa native library available to the test process, then run `flutter test test/native_recognition_test.dart`. You can also reproduce an affected device path in the [example app](example/).
+For changes to native WAV or PCM recognition, the opt-in `test/native_recognition_test.dart` suite uses the exact pinned model and real Persian speech. The decompressed model files are `fa.tzf` and `silero_vad.onnx`. Set `FARSI_TEST_MODEL` to the directory that contains the pinned files and `FARSI_TEST_WAV` to a canonical mono, 16 kHz PCM16 WAV fixture. Install Rust and the host target so the native asset builds, then run `flutter test test/native_recognition_test.dart`. You can also reproduce an affected device path in the [example app](example/).
 
-For browser inference changes, use the example in Chrome with the pinned model and a real WAV or PCM source. Exercise relevant paths such as downloading or reusing the cache, receiving a final transcript, and canceling a stream. The browser unit tests can run without the model weights. The full pinned model requires a separate download of about 666.6 MB.
+For browser inference changes, use the example in Chrome with the pinned model and a real WAV or PCM source. Exercise relevant paths such as downloading or reusing the cache, receiving a final transcript, and canceling a stream. The browser unit tests can run without the model weights. The full pinned model requires a separate download of about 37.8 MB. Set `FARSI_TEST_ARCHIVES` to the directory containing the two pinned gzip files to exercise native installation. For a real-model worker test, set `FARSI_WEB_TEST_FIXTURES` to a directory containing those archives and a canonical `sample.wav`, then run `node --test test/web/farsi_worker_test.cjs`.
 
 For model changes, report the pinned revision and digests of changed files. For runtime changes, give the exact dependency version. Include the sample and platform used to verify recognition. If distribution size changes, compare release builds with the same target architecture, SDK, and settings. Report the package archive, compiled app, and downloaded model sizes separately. [Model provenance and size methodology](README.md#model-privacy-and-app-size)
 

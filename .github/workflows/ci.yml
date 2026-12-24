@@ -60,7 +60,7 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
       - name: Analyze package
-        run: flutter analyze --no-pub lib test
+        run: flutter analyze --no-pub lib test hook
       - name: Analyze example
         working-directory: example
         run: flutter analyze --no-pub
@@ -82,6 +82,8 @@ jobs:
           pub-cache: 'false'
       - name: Resolve dependencies
         run: flutter pub get
+      - name: Select Rust toolchain
+        run: rustup default stable
       - name: Run package tests
         run: flutter test --no-pub
       - name: Run example tests
@@ -89,6 +91,8 @@ jobs:
         run: flutter test --no-pub
       - name: Run browser tests
         run: flutter test --no-pub --platform chrome test/web
+      - name: Run TinyASR worker tests
+        run: node --test test/web/farsi_worker_test.cjs
 
   coverage:
     name: Coverage
@@ -107,6 +111,8 @@ jobs:
           pub-cache: 'false'
       - name: Resolve dependencies
         run: flutter pub get
+      - name: Select Rust toolchain
+        run: rustup default stable
       - name: Collect package coverage
         run: flutter test --no-pub --coverage
       - name: Collect example coverage
@@ -181,11 +187,13 @@ jobs:
           flutter-version: ${{ matrix.flutter }}
           cache: 'false'
           pub-cache: 'false'
+      - name: Select Rust toolchain
+        run: rustup default stable
       - name: Verify library compatibility
         run: |
           flutter --version
           flutter pub get --no-example
-          flutter analyze --no-pub lib test
+          flutter analyze --no-pub lib test hook
           flutter test --no-pub
           flutter test --no-pub --platform chrome test/web
 
@@ -234,6 +242,20 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: 'false'
           pub-cache: 'false'
+      - name: Install TinyASR Rust targets
+        if: matrix.platform != 'web' && matrix.platform != 'web-wasm'
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          rustup default stable
+          case "$PLATFORM" in
+            android) rustup target add aarch64-linux-android ;;
+            ios) rustup target add aarch64-apple-ios ;;
+            macos) rustup target add aarch64-apple-darwin x86_64-apple-darwin ;;
+            linux|windows) rustup target list --installed ;;
+            *) exit 1 ;;
+          esac
       - name: Resolve example dependencies
         working-directory: example
         run: flutter pub get

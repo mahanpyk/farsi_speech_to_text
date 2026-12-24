@@ -25,4 +25,4 @@ A repository admin can connect the repository using the CodeRabbit GitHub App an
 
 [Dependabot](../.github/dependabot.yml) checks Pub dependencies in the package and example and action references in GitHub workflows weekly, with a seven-day cooldown for version updates. The config takes effect on the default branch. A fork needs its own explicit opt-in if its owner wants dependency update PRs there. The CodeRabbit GitHub App and repository ruleset can be set up independently. [Dependabot configuration](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/configure-version-updates)
 
-Review dependency PRs like other changes. For updates to Sherpa, verify the format and loading of the pinned Nemotron assets, including the Web worker, with a real Persian sample before merging.
+Review dependency PRs like other changes. For updates to TinyASR, verify the format and loading of the pinned Persian model and VAD, including the Web worker, with a real Persian sample before merging.

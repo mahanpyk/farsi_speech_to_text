@@ -4,12 +4,12 @@ Use these criteria to review changes to Persian speech recognition, platform int
 
 ## Runtime boundaries
 
-- Keep native file I/O and Sherpa FFI in the native Dart implementation. Keep browser interop and on-device WebAssembly inference in the Web adapter and its dedicated worker. Check that conditional imports preserve both native and Web builds.
+- Keep native file I/O and TinyASR FFI in the native Dart implementation. Keep browser interop and on-device WebAssembly inference in the Web adapter and its dedicated worker. Check that conditional imports preserve both native and Web builds.
 - Process audio locally. Model downloads may contact the pinned host or a configured mirror. Audio and transcripts should stay on the device.
 
 ## Model downloads and storage
 
-- Keep the ONNX graphs, tokenizer, license, and notice pinned to the same upstream revision on native and Web. Check exact byte lengths and SHA-256 digests before loading. If the revision changes, update the pinned metadata and cache identity together.
+- Keep the TinyASR and Silero VAD assets pinned to the same upstream revision on native and Web. Check exact byte lengths and SHA-256 digests before loading. If the revision changes, update the pinned metadata and cache identity together.
 - Keep model weights outside source control and shipped package or example assets. Check that failed downloads and corrupt cache entries can be retried and that verified files can be reused offline.
 
 ## Audio and recording

@@ -1,53 +1,41 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
-const encoderName = 'encoder.int8.onnx';
-const decoderName = 'decoder.int8.onnx';
-const joinerName = 'joiner.int8.onnx';
-const tokensName = 'tokens.txt';
+const modelName = 'fa.tzf';
+const vadName = 'silero_vad.onnx';
 
-typedef _Asset = ({String name, int bytes, String hash});
+typedef _Asset = ({
+  String name,
+  int bytes,
+  String hash,
+  int archiveBytes,
+  String archiveHash,
+});
 
 const _origin =
-    'https://huggingface.co/mentisialog/'
-    'sherpa-onnx-nemotron-asr-streaming-farsi-1120ms-int8/resolve/'
-    '773e3d8f6ce043100a5dff6083271aa7811299bd/';
+    'https://huggingface.co/TelegramMessenger/TinyASR/resolve/'
+    '444b8ff30da9237f4b0e9532bf483d158dde40cb/models/';
 
 const _assets = <_Asset>[
   (
-    name: 'LICENSE',
-    bytes: 2629,
-    hash: 'be21b29b1c69af5b4a4e60a6bd7bc933eec374e52be29d1ebb9e6a17a6588491',
+    name: vadName,
+    bytes: 2204103,
+    hash: 'f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31',
+    archiveBytes: 1936861,
+    archiveHash:
+        '4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13',
   ),
   (
-    name: 'NOTICE',
-    bytes: 1401,
-    hash: 'aa6f023739a3398c8439955b6c568be47d2cf01a032dbb1062b8a78b65da7e70',
-  ),
-  (
-    name: tokensName,
-    bytes: 15037,
-    hash: '7ace7d33f3784d50f9a46156cce7c411f39faab64b43df17bd5796abc56a3057',
-  ),
-  (
-    name: decoderName,
-    bytes: 7257753,
-    hash: '548a4763366e3ba4ba5272f3d68465425f5c62b207922ee2d617be920a921b06',
-  ),
-  (
-    name: joinerName,
-    bytes: 1735861,
-    hash: 'e5e365bd22a7f678899674ecad00a9fae23323973de73b508e54ea79eb56b3cc',
-  ),
-  (
-    name: encoderName,
-    bytes: 657573705,
-    hash: '13c1d630f1c82a3534c76ff36a38b4823bdc2413254d5cf7489927b000d57aa2',
+    name: modelName,
+    bytes: 40114515,
+    hash: 'a80a02ad9ebf8d07b44ab748f7117a76406dab060b4db24d919095e4aab18d8e',
+    archiveBytes: 35815690,
+    archiveHash:
+        '88dce8f9af55e337f325834222808017fe5764a35e5a8ac52375b4779808e71f',
   ),
 ];
 
@@ -57,12 +45,12 @@ final class FarsiModelException extends FileSystemException {
   const FarsiModelException(super.message, super.path);
 }
 
-/// The ONNX weights and tokenizer for the Persian Nemotron model.
+/// The TinyASR Persian model and its voice activity detector.
 final class FarsiModel {
   /// Uses [directory] as the location of the pinned model files.
   FarsiModel.at(Directory directory) : directory = directory.absolute;
 
-  /// The directory that holds the model files and their license and notices.
+  /// The directory that holds the installed, decompressed model files.
   final Directory directory;
 
   Future<void>? _verified;
@@ -97,7 +85,8 @@ final class FarsiModel {
 
   /// Downloads the pinned model and verifies its SHA-256 hashes.
   ///
-  /// The download is about 666 MB. Existing verified files are reused on retry.
+  /// The compressed download is about 37.8 MB. Existing verified files are
+  /// reused on retry.
   /// [onProgress] receives the fraction of bytes available from zero to one.
   /// Concurrent calls on this instance share a download and its first callback.
   Future<void> download({void Function(double fraction)? onProgress}) async {
@@ -115,7 +104,7 @@ final class FarsiModel {
     await directory.create(recursive: true);
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
-    final total = _assets.fold(0, (count, asset) => count + asset.bytes);
+    final total = _assets.fold(0, (count, asset) => count + asset.archiveBytes);
     var complete = 0;
     try {
       onProgress?.call(0);
@@ -126,7 +115,7 @@ final class FarsiModel {
             onProgress?.call((complete + bytes) / total);
           });
         }
-        complete += asset.bytes;
+        complete += asset.archiveBytes;
         onProgress?.call(complete / total);
       }
       _verified = Future.value();
@@ -171,60 +160,75 @@ Future<void> _downloadAsset(
 ) async {
   final staging = await Directory(p.dirname(path)).createTemp('.download-');
   try {
-    final temporary = _file(staging.path, asset);
-    // Small requests let an interrupted encoder transfer resume in place.
-    const maxRequestBytes = 32 * 1024 * 1024;
-    final ranged = asset.bytes > maxRequestBytes;
-    var offset = 0;
-    var failures = 0;
-    while (offset < asset.bytes) {
-      final end = math.min(offset + maxRequestBytes, asset.bytes) - 1;
+    final archive = File(p.join(staging.path, '${asset.name}.gz'));
+    // The compressed pack is small enough to retry a full transfer.
+    for (var attempt = 0; ; attempt++) {
       try {
-        await _downloadRange(
-          client,
-          temporary,
-          asset,
-          offset,
-          end,
-          ranged,
-          onProgress,
-        );
-        offset = end + 1;
-        failures = 0;
+        await _downloadArchive(client, archive, asset, onProgress);
+        break;
       } catch (error) {
-        if (error is! IOException && error is! TimeoutException) rethrow;
-        final available = ranged ? (await temporary.stat()).size : 0;
-        failures = available > offset ? 0 : failures + 1;
-        if (failures >= 3) rethrow;
-        offset = available;
+        if (attempt == 2 ||
+            (error is! IOException && error is! TimeoutException)) {
+          rethrow;
+        }
       }
     }
-    if (!await _matchesInBackground(temporary.path, asset)) {
+    final archivePath = archive.path;
+    final digest = await Isolate.run(() async {
+      return (await sha256.bind(File(archivePath).openRead()).first).toString();
+    });
+    if (digest != asset.archiveHash) {
       throw FarsiModelException(
         'Model download failed SHA-256 verification',
         path,
       );
     }
+
+    final temporary = _file(staging.path, asset);
+    final installedPath = temporary.path;
+    // Decompress off the UI isolate and verify the installed bytes as well.
+    await Isolate.run(() => _unpack(archivePath, installedPath, asset));
     await temporary.rename(path);
   } finally {
     await staging.delete(recursive: true);
   }
 }
 
-Future<void> _downloadRange(
+Future<void> _unpack(String archive, String path, _Asset asset) async {
+  var length = 0;
+  final sink = await File(path).open(mode: FileMode.write);
+  try {
+    await for (final chunk in File(
+      archive,
+    ).openRead().transform(gzip.decoder)) {
+      length += chunk.length;
+      if (length > asset.bytes) {
+        throw FarsiModelException(
+          'Decompressed model exceeds expected size',
+          path,
+        );
+      }
+      await sink.writeFrom(chunk);
+    }
+  } finally {
+    await sink.close();
+  }
+  if (!await _matches(path, asset)) {
+    throw FarsiModelException(
+      'Decompressed model failed SHA-256 verification',
+      path,
+    );
+  }
+}
+
+Future<void> _downloadArchive(
   HttpClient client,
-  File temporary,
+  File archive,
   _Asset asset,
-  int start,
-  int end,
-  bool ranged,
   void Function(int) onProgress,
 ) async {
-  final uri = Uri.parse('$_origin${asset.name}?download=true').replace(
-    queryParameters: {'download': 'true', if (ranged) 'offset': '$start'},
-  );
+  final uri = Uri.parse('$_origin${asset.name}.gz?download=true');
   final request = await client.getUrl(uri);
-  if (ranged) request.headers.set(HttpHeaders.rangeHeader, 'bytes=$start-$end');
   request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
 
   const timeout = Duration(seconds: 45);
@@ -235,11 +239,7 @@ Future<void> _downloadRange(
       throw TimeoutException('Model download response timed out', timeout);
     },
   );
-  final expectedStatus = ranged ? HttpStatus.partialContent : HttpStatus.ok;
-  if (response.statusCode != expectedStatus ||
-      (ranged &&
-          response.headers.value(HttpHeaders.contentRangeHeader) !=
-              'bytes $start-$end/${asset.bytes}')) {
+  if (response.statusCode != HttpStatus.ok) {
     unawaited(response.listen(null).cancel());
     throw HttpException(
       'Unexpected model download response (HTTP ${response.statusCode})',
@@ -247,29 +247,26 @@ Future<void> _downloadRange(
     );
   }
 
-  var received = start;
-  final chunks = response.timeout(timeout).map((bytes) {
-    received += bytes.length;
-    if (received > end + 1) {
-      throw FarsiModelException(
-        'Model download exceeds expected size',
-        temporary.path,
-      );
-    }
-    onProgress(received);
-    return bytes;
-  });
-  final sink = temporary.openWrite(
-    mode: start == 0 ? FileMode.write : FileMode.append,
-  );
+  var received = 0;
+  final sink = await archive.open(mode: FileMode.write);
   try {
-    await sink.addStream(chunks);
+    await for (final bytes in response.timeout(timeout)) {
+      received += bytes.length;
+      if (received > asset.archiveBytes) {
+        throw FarsiModelException(
+          'Model download exceeds expected size',
+          archive.path,
+        );
+      }
+      await sink.writeFrom(bytes);
+      onProgress(received);
+    }
   } finally {
     await sink.close();
   }
-  if (received != end + 1) {
+  if (received != asset.archiveBytes) {
     throw HttpException(
-      'Model download ended before the requested range',
+      'Model download ended before the expected size',
       uri: uri,
     );
   }
